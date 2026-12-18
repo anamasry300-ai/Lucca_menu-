@@ -133,23 +133,17 @@ async function checkForceUpdate(mainWindow) {
       return { required: true, config: result };
     }
 
+    // فحص غير مؤكد (لا يوجد اتصال بالسحابة): التطبيق يفتح عادي.
+    if (result.unknown) {
+      return { required: false, unknown: true, config: result };
+    }
+
     return { required: false, config: result };
   } catch (e) {
     forceUpdateLog('update.check.error', { error: e.message });
-    // Fail Closed: في حالة أي خطأ، إظهار نافذة التحديث الإجباري
-    isForceUpdateActive = true;
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.hide();
-    }
-    const fallbackConfig = {
-      message: 'تعذر التحقق من التحديث. يرجى التحقق من اتصال الإنترنت وإعادة المحاولة.',
-      currentVersion,
-      minRequiredVersion: null,
-      latestVersion: null,
-      releaseDate: null
-    };
-    createForceUpdateWindow(fallbackConfig);
-    return { required: true, config: fallbackConfig, error: e.message };
+    // Fail OPEN: أي خطأ في الفحص لا يحبس الكاشير. منع الدخول بيحصل فقط
+    // لما السيرفر يرد صراحةً إن التحديث إجباري.
+    return { required: false, unknown: true, error: e.message };
   }
 }
 

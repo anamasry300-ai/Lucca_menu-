@@ -65,18 +65,22 @@
   async function checkUpdateRequired(currentVersion) {
     const result = await getAppConfig();
 
-    // Fail Closed: إذا تعذر جلب الإعدادات من Supabase، اعتبر التحديث مطلوباً
+    // Fail OPEN: تعذّر الوصول للإعدادات (شبكة/سحابة متوقفة) ≠ تحديث مطلوب.
+    // "fail closed" القديم كان يقفل البرنامج بالكامل على شاشة تحديث إجباري
+    // لمجرد انقطاع النت — يعني الكاشير يقف عن الشغل. دلوقتي بنرجع unknown
+    // والتطبيق يفتح عادي، والفحص يعيد المحاولة بعدين.
     if (!result.ok || result.failClosed || !result.config) {
       return {
-        required: true,
+        required: false,
+        unknown: true,
         reason: result.error || 'no-config',
         currentVersion,
         minRequiredVersion: null,
         latestVersion: null,
-        message: 'لا يمكن التحقق من إعدادات التحديث. يرجى التحقق من اتصال الإنترنت.',
+        message: 'تعذر التحقق من إعدادات التحديث (لا يوجد اتصال). البرنامج شغال عادي.',
         releaseDate: null,
-        updateRequired: true,
-        failClosed: true
+        updateRequired: null,
+        failClosed: false
       };
     }
 

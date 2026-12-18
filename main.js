@@ -78,13 +78,19 @@ function createWindow() {
         return { action: 'allow' };
     });
 
-    // ---- Phase 1 & P0: Force Update Check قبل تحميل واجهة التطبيق (Fail Closed) ----
+    // ---- Phase 1 & P0: فحص التحديث الإجباري بعد فتح الشاشة، مش قبلها ----
+    // P0: الشاشة تتفتح دايماً الأول. الفحص الإجباري بيحصل بعده، ولو
+    // (والفقط لو) السيرفر قال صراحةً إن التحديث إجباري، النافذة الرئيسية
+    // بتخفي وبتظهر نافذة التحديث. انقطاع النت/السحابة مبقاش بيقفل البرنامج.
+    mainWindow.loadFile(path.join(__dirname, 'index.html'));
     forceUpdate.checkForceUpdate(mainWindow).then((result) => {
         if (result.required) {
-            // نافذة التحديث الإجباري تغطي كل شيء، لا نحمل index.html
-            return;
+            console.log('[force-update] إجباري: التطبيق هيتقفل لحد ما يتحدث (قرار السيرفر).');
+        } else if (result.unknown) {
+            console.log('[force-update] تعذر الفحص — البرنامج شغال عادي: ' + (result.error || 'offline'));
         }
-        mainWindow.loadFile(path.join(__dirname, 'index.html'));
+    }).catch((e) => {
+        console.log('[force-update] فشل الفحص (غير حاجب): ' + (e && e.message));
     });
 
     mainWindow.on('closed', () => { mainWindow = null; });

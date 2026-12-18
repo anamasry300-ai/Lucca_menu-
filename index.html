@@ -3491,6 +3491,21 @@
 
                 // استخدم checkout الاحترافي — يُغلق الطلب ويحفظ الفاتورة+الدفع ويحرّر الطاولة
                 const closedOrder = await LuccaDB.Orders.checkout(currentOrderId, paymentMethod);
+
+                // P0: لو التحصيل ما تمّش (مفيش سيرفر / رفض السيرفر) ممنوع نكمل:
+                // لا فاتورة "مدفوعة"، لا تحرير طاولة، ولا رسالة "تم". الطلب يفضل
+                // مفتوح على الطاولة والمبلغ مش مسجّل — والكاشير لازم يشوف ده فوراً
+                // بدل ما يسلّم العميل ويطلع الحساب ناقص في آخر اليوم.
+                if (!closedOrder) {
+                    try { document.getElementById('paymentSelectModal').classList.remove('show'); } catch (e) {}
+                    setOrderStatus('❌ الدفعة لم تُسجَّل: سيرفر الكاشير غير متصل. الطلب لسه مفتوح على الطاولة — شغّل السيرفر (LuccaPOS-Start.bat) واطلب الحساب تاني.', 'error');
+                    showToast('الدفع لم يُسجَّل — الطلب ما زال مفتوحاً');
+                    if (window.LuccaDiag && typeof window.LuccaDiag.record === 'function') {
+                        window.LuccaDiag.record('checkout-not-settled', 'server unreachable or rejected', 'order=' + currentOrderId);
+                    }
+                    return;
+                }
+
                 const orderId = currentOrderId;
                 currentOrderId = null;
                 refreshOrdersTracker();

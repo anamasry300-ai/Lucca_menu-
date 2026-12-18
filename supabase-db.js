@@ -9,10 +9,13 @@
     return;
   }
 
-  // الوضع الافتراضي الآن سحابي: كل الأجهزة واللوحات ترى نفس قاعدة البيانات.
-  // يمكن الرجوع للوضع المحلي صراحةً عبر luccaDataMode=local أثناء الصيانة فقط.
+  // مصدر بيانات واحد وافتراضي واحد: محلي (IndexedDB) زي admin/index.html
+  // وadmin/system-health.js وdeploy/supabase-db.js بالظبط.
+  // قبل كده الافتراضي هنا كان "سحابي" وباقي الشاشات "محلي" — يعني نفس الجهاز
+  // كان بيقرأ من مصدرين مختلفين، ولو السحابة واقفة الشاشة تفضل فاضية للأبد.
+  // السحابة بتتفعّل فقط لما حد يختارها صراحةً: luccaDataMode=supabase.
   try {
-    if ((localStorage.getItem('luccaDataMode') || 'supabase') !== 'supabase') {
+    if ((localStorage.getItem('luccaDataMode') || 'local') !== 'supabase') {
       return;
     }
   } catch (e) {
@@ -61,30 +64,56 @@
     return out;
   }
 
+  // مهلة لكل استدعاء سحابي: من غيرها أي طلب معلّق (شبكة مقطوعة، مشروع
+  // سحابي متوقف) بيخلّي الشاشة مستنية للأبد بدون رسالة. بعد المهلة بنرمي
+  // خطأ واضح، والواجهة بتتعامل معاه بدل ما تعلّق.
+  const QUERY_TIMEOUT_MS = 8000;
+
+  function cloudTimeoutError(table) {
+    return Object.assign(
+      new Error('انتهت مهلة الاتصال بالسحابة (' + table + ') — الشغل المحلي أسرع وأأمن'),
+      { code: 'LUCCA_TIMEOUT', table: table }
+    );
+  }
+
+  function withTimeout(promise, table) {
+    return Promise.race([
+      promise,
+      new Promise(function (_, reject) {
+        setTimeout(function () {
+          try {
+            window.dispatchEvent(new CustomEvent('lucca:cloud-timeout', { detail: { table: table } }));
+          } catch (e) { /* تجاهل */ }
+          reject(cloudTimeoutError(table));
+        }, QUERY_TIMEOUT_MS);
+      })
+    ]);
+  }
+
   const _db = {
     async getAll(table) {
-      const { data, error } = await _supabase.from(table).select('*');
+      const { data, error } = await withTimeout(_supabase.from(table).select('*'), table);
       if (error) throw error;
       return (data || []).map(toCamel);
     },
     async get(table, id) {
-      const { data, error } = await _supabase.from(table).select('*').eq('id', id).single();
+      const { data, error } = await withTimeout(_supabase.from(table).select('*').eq('id', id).single(), table);
       if (error) throw error;
       return toCamel(data);
     },
     async add(table, row) {
-      const { data, error } = await _supabase.from(table).insert(toSnake(row)).select().single();
+      const { data, error } = await withTimeout(_supabase.from(table).insert(toSnake(row)).select().single(), table);
       if (error) throw error;
       return data.id;
     },
     async put(table, row) {
       const id = row.id;
-      const { error } = await _supabase.from(table).update(toSnake(row)).eq('id', id);
+      const { error } = await withTimeout(_supabase.from(table).update(toSnake(row)).eq('id', id), table);
       if (error) throw error;
       return row;
     },
     async delete(table, id) {
-      const { error } = await _supabase.from(table).delete().eq('id', id);
+      const { error } = await withTimeout(_supabase.from(table).delete().eq('id', id), table);
       if (error) throw error;
     },
     async query(sql, params) {
